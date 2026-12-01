@@ -1,6 +1,6 @@
 # Reading Room
 
-A library for nontechnical EPUB books with aligned English and Persian editions and saved reading positions. The public shelf starts empty.
+A library for nontechnical EPUB books with aligned English and Persian editions and saved reading positions.
 
 ## Read online
 
