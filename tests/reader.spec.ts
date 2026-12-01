@@ -101,6 +101,32 @@ test('a deep link waits for import, survives a reload, and follows nested and fo
   await expect(page).toHaveURL(/\/log\/durability-mark$/);
 });
 
+test('reloading a chapter URL restores its scrolled position and language', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto('./');
+  await addBook(page, process.env.TEST_BOOK!);
+  await expect(card(page)).toHaveCount(1);
+
+  const chapter = read('durable-logs', 'log');
+  await page.goto(chapter);
+  await expect(content(page)).toHaveAttribute('lang', 'en');
+  await setLanguage(page, 'fa');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+  const marker = content(page).locator('#example-code');
+  await expect(marker).not.toBeInViewport();
+  await marker.evaluate(element => element.scrollIntoView({ block: 'start' }));
+  await expect(marker).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => history.state?.readingAnchor)).toBe('example-code');
+  await expect(page).toHaveURL(url => url.hash === chapter);
+
+  await page.reload();
+  await expect(content(page)).toHaveAttribute('lang', 'fa');
+  await expect(marker).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => history.state?.readingAnchor)).toBe('example-code');
+  await expect(page).toHaveURL(url => url.hash === chapter);
+});
+
 test('a reopened tab retains language and position through reimport and update', async ({ page, context }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'اولین کتاب را اضافه کنید' })).toBeVisible();

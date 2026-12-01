@@ -14,14 +14,14 @@ import type { Book, BookOverview, Manifest, Position } from './types';
 
 const brand = 'Reading Room';
 
-function address(fromHistory = false) {
+function address() {
   let hash = location.hash;
   const route = parseRoute(hash);
   if (/^#\/(?:install|figures|chapter-figures)\//.test(hash)) {
     hash = route.view === 'read' ? readerLink(route.bookId, route.section, route.anchor) : '#/';
     history.replaceState(null, '', hash);
   }
-  const historyAnchor = fromHistory && history.state?.readingHash === hash &&
+  const historyAnchor = history.state?.readingHash === hash &&
     typeof history.state?.readingAnchor === 'string' ? history.state.readingAnchor as string : undefined;
   return { route, hash, historyAnchor };
 }
@@ -134,7 +134,7 @@ function Library({ books, positions, busy, add, notice }: {
 }
 
 export function App() {
-  const [navigation, setNavigation] = useState(() => address());
+  const [navigation, setNavigation] = useState(address);
   const [books, setBooks] = useState<Book[]>();
   const [publicBooks, setPublicBooks] = useState<PublicBook[]>();
   const [positions, setPositions] = useState<Map<string, Position>>(() => new Map());
@@ -183,7 +183,7 @@ export function App() {
 
   useEffect(() => {
     history.scrollRestoration = 'manual';
-    const change = () => setNavigation(address(true));
+    const change = () => setNavigation(address());
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, []);
