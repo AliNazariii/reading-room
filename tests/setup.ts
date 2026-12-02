@@ -24,6 +24,11 @@ export default function setup() {
       const packagePath = join(root, `${id}-${version}.book.zip`);
       const flags = figures ? ['--chapter-figures'] : [];
       python('tools/books.py', 'prepare', '--epub', epub, '--id', id, '--work', work, '--content-version', version, ...flags);
+      if (env === 'TEST_BOOK') {
+        const englishPackage = join(root, 'durable-logs.en.book.zip');
+        python('tools/books.py', 'pack', '--book', work, '--out', englishPackage, '--allow-incomplete');
+        process.env.TEST_BOOK_ENGLISH = englishPackage;
+      }
       python('tests/translate_fixture.py', '--units', join(work, 'units.json'), '--out', translation);
       python('tools/books.py', 'translate', '--book', work, '--to', 'fa', '--input', translation);
       python('tools/books.py', 'validate', '--book', work);

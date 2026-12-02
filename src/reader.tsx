@@ -197,8 +197,11 @@ interface ReaderProps {
 }
 
 export function Reader({ manifest, archive, route, routeHash, historyAnchor, position, onPosition }: ReaderProps) {
-  const [language, setLanguage] = useState<Language>(() => manifest.languages.includes(position?.language ?? 'en')
-    ? position?.language ?? 'en' : 'en');
+  const [language, setLanguage] = useState<Language>(() => {
+    const saved = position?.language;
+    if (saved && manifest.languages.includes(saved)) return saved;
+    return manifest.languages.includes('fa') ? 'fa' : 'en';
+  });
   const [sideVisible, setSideVisible] = useState(true);
   const [mobileContents, setMobileContents] = useState(false);
   const [zoomed, setZoomed] = useState<ZoomedImage>();

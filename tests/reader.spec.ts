@@ -82,6 +82,7 @@ test('a deep link waits for import, survives a reload, and follows nested and fo
   await capture(page, 'missing-book-desktop.png');
   await addBook(page, process.env.TEST_BOOK!);
   const marker = content(page).locator('#durability-mark');
+  await expect(content(page)).toHaveAttribute('lang', 'fa');
   await expect(marker).toBeInViewport();
   await page.reload();
   await expect(marker).toBeInViewport();
@@ -96,7 +97,7 @@ test('a deep link waits for import, survives a reload, and follows nested and fo
   await expect(footnote).toBeInViewport();
 
   await page.goto(read('durable-logs', 'index'));
-  await content(page).getByRole('link', { name: 'Durability boundary', exact: true }).click();
+  await content(page).getByRole('link', { name: 'مرز ماندگاری', exact: true }).click();
   await expect(marker).toBeInViewport();
   await expect(page).toHaveURL(/\/log\/durability-mark$/);
 });
@@ -109,8 +110,8 @@ test('reloading a chapter URL restores its scrolled position and language', asyn
 
   const chapter = read('durable-logs', 'log');
   await page.goto(chapter);
-  await expect(content(page)).toHaveAttribute('lang', 'en');
-  await setLanguage(page, 'fa');
+  await expect(content(page)).toHaveAttribute('lang', 'fa');
+  await setLanguage(page, 'en');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
   const marker = content(page).locator('#example-code');
@@ -121,10 +122,21 @@ test('reloading a chapter URL restores its scrolled position and language', asyn
   await expect(page).toHaveURL(url => url.hash === chapter);
 
   await page.reload();
-  await expect(content(page)).toHaveAttribute('lang', 'fa');
+  await expect(content(page)).toHaveAttribute('lang', 'en');
   await expect(marker).toBeInViewport();
   await expect.poll(() => page.evaluate(() => history.state?.readingAnchor)).toBe('example-code');
   await expect(page).toHaveURL(url => url.hash === chapter);
+});
+
+test('an English-only book opens in English', async ({ page }) => {
+  await page.goto('./');
+  await addBook(page, process.env.TEST_BOOK_ENGLISH!);
+  await expect(card(page).getByText('Preface', { exact: true })).toBeVisible();
+  await card(page).getByRole('link', { name: 'شروع مطالعه' }).click();
+  await expect(content(page)).toHaveAttribute('lang', 'en');
+  await expect(content(page)).toHaveAttribute('dir', 'ltr');
+  await expect(content(page).getByRole('heading', { name: 'Preface' })).toBeVisible();
+  await expect(page.getByTestId('language-fa')).toHaveCount(0);
 });
 
 test('a reopened tab retains language and position through reimport and update', async ({ page, context }) => {
@@ -137,11 +149,11 @@ test('a reopened tab retains language and position through reimport and update',
   await expect(card(page)).toHaveCount(1);
 
   await page.goto(read('durable-logs', 'log', 'fig-commit-window'));
-  await expect(content(page).locator('#fig-commit-window')).toBeInViewport();
-  await setLanguage(page, 'fa');
+  await expect(content(page)).toHaveAttribute('lang', 'fa');
   await expect(content(page).locator('#fig-commit-window')).toBeInViewport();
   await expect(content(page).locator('figcaption')).toContainText(/شکل [1۱]/);
   await capture(page, 'reader-fa-desktop.png');
+  await setLanguage(page, 'en');
   await page.close();
 
   const reopened = await context.newPage();
@@ -151,7 +163,7 @@ test('a reopened tab retains language and position through reimport and update',
   await expect.poll(() => storedVersion(reopened, 'durable-logs')).toBe('2');
   await expect(card(reopened)).toHaveCount(1);
   await card(reopened).locator('a, button').filter({ hasText: /ادامه|مطالعه|read/i }).first().click();
-  await expect(content(reopened)).toHaveAttribute('lang', 'fa');
+  await expect(content(reopened)).toHaveAttribute('lang', 'en');
   await expect(content(reopened).locator('#fig-commit-window')).toBeInViewport();
 
   await reopened.goto('./');
@@ -207,7 +219,7 @@ test('an imported ZIP persists if IndexedDB refuses to store blobs', async ({ pa
   await expect(page.locator('html')).toHaveAttribute('data-simulated-blob-failure', 'true');
   await page.reload();
   await card(page).getByRole('link', { name: /شروع مطالعه/ }).click();
-  await expect(content(page)).toContainText('Each record describes a change that can be replayed.');
+  await expect(content(page)).toContainText('لاگ دنباله‌ای از رکوردهاست.');
 });
 
 test('an imported book opens an unread chapter and its inline figure offline in both languages', async ({ page, context }) => {
@@ -222,6 +234,8 @@ test('an imported book opens an unread chapter and its inline figure offline in 
   const offline = await context.newPage();
   await offline.goto(read(id, 'log', 'fig-commit-window'));
   expect(await offline.evaluate(() => navigator.onLine)).toBe(false);
+  await expect(content(offline).getByRole('heading', { name: 'لاگ ثبت تغییرات' })).toBeVisible();
+  await setLanguage(offline, 'en');
   await expect(content(offline).getByRole('heading', { name: 'The commit log' })).toBeVisible();
   expect(await offline.evaluate(async () => {
     const latin = await document.fonts.load('16px Inter', 'Reading');
@@ -260,6 +274,7 @@ test.describe('390-pixel reader', () => {
     await addBook(page, process.env.TEST_BOOK!);
     await expect(card(page)).toHaveCount(1);
     await page.goto(read('durable-logs', 'log', 'boundary'));
+    await setLanguage(page, 'en');
     const paragraph = content(page).locator('#boundary');
     const code = content(page).locator('#example-code');
     const table = content(page).locator('#states');
@@ -308,6 +323,7 @@ test.describe('390-pixel reader', () => {
 
     const paragraph = content(page).locator('#block-0d0cc276b5bd655c');
     await page.goto(read(manifest.id, 'ch06', 'block-0d0cc276b5bd655c'));
+    await setLanguage(page, 'en');
     await expect(paragraph).toBeInViewport();
     await capture(page, 'ddia-reader-en-mobile.png');
     await setLanguage(page, 'fa');
@@ -393,6 +409,7 @@ test('the private DDIA package matches the EPUB and opens chapter six and its fi
   await expect(card(page)).toHaveCount(1, { timeout: 45_000 });
   await waitForOfflineShell(page);
   await page.goto(read(manifest.id, chapter.id, figure.id));
+  await setLanguage(page, 'en');
   const selected = content(page).locator(`#${figure.id}`);
   const figures = content(page).locator('figure');
   await expect(selected).toBeInViewport();
