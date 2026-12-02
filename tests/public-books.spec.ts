@@ -66,13 +66,12 @@ async function servePublishedFixture() {
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-test('the white default and the saved theme work in the library and both reading languages', async ({ page }) => {
+test('the white default and the saved theme work in the library and Persian reader', async ({ page }) => {
   const fixture = await servePublishedFixture();
   const root = page.locator('html');
   const paper = 'rgb(255, 255, 255)';
   const charcoal = 'rgb(24, 27, 26)';
   const persianTheme = page.getByRole('button', { name: 'حالت تاریک' });
-  const englishTheme = page.getByRole('button', { name: 'Dark mode' });
 
   try {
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -86,17 +85,11 @@ test('the white default and the saved theme work in the library and both reading
     await page.getByTestId('book-card').getByRole('link').click();
     const content = page.getByTestId('reading-content');
     await expect(content).toHaveAttribute('lang', 'fa');
+    await expect(page.getByTestId(/language-/)).toHaveCount(0);
     await expect(persianTheme).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('language-en').click();
-    await expect(content).toHaveAttribute('lang', 'en');
-    await expect(englishTheme).toHaveAttribute('aria-pressed', 'true');
     await page.reload();
-    await expect(content).toHaveAttribute('lang', 'en');
-    await expect(root).toHaveCSS('background-color', charcoal);
-    await expect(englishTheme).toHaveAttribute('aria-pressed', 'true');
-
-    await page.getByTestId('language-fa').click();
     await expect(content).toHaveAttribute('lang', 'fa');
+    await expect(root).toHaveCSS('background-color', charcoal);
     await expect(persianTheme).toHaveAttribute('aria-pressed', 'true');
     await persianTheme.click();
     await expect(root).toHaveCSS('background-color', paper);
@@ -126,7 +119,21 @@ test('a regular public URL opens books directly, loads only the requested chapte
     await expect.poll(() => requests.includes(root + cover)).toBe(true);
     expect([...new Set(requests.filter((path) => path.startsWith(prefix + 'books/')))].sort()).toEqual([catalog, root + cover].sort());
 
-    await card.getByRole('link', { name: /شروع مطالعه/ }).click();
+    await page.evaluate(({ bookId, section }) => new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('reading-room');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('positions', 'readwrite');
+        transaction.objectStore('positions').put({ bookId, section, language: 'en', updatedAt: Date.now() });
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      };
+    }), { bookId: book.id, section: first.id });
+    await page.reload();
+    await expect(card.locator('.book-progress bdi')).toHaveText(first.title.fa!);
+    await card.getByRole('link', { name: /ادامهٔ مطالعه/ }).click();
+    await expect(page).toHaveTitle(`${book.titleFa} · Reading Room`);
     const content = page.getByTestId('reading-content');
     await expect(content).toHaveAttribute('lang', 'fa');
     await expect(content).toHaveAttribute('dir', 'rtl');
@@ -139,11 +146,7 @@ test('a regular public URL opens books directly, loads only the requested chapte
     await expect(figure).toBeInViewport();
     await page.reload();
     await expect(figure).toBeInViewport();
-    await page.getByTestId('language-en').click();
-    await expect(figure.locator('figcaption')).toContainText('A synced record can be replayed');
-    await page.getByTestId('language-fa').click();
     await expect(content).toHaveAttribute('lang', 'fa');
-    await expect(figure).toBeInViewport();
     await expect(figure.locator('figcaption')).toContainText(/شکل [1۱]/u);
     const image = figure.locator('img');
     await expect.poll(() => image.evaluate((item: HTMLImageElement) => item.naturalWidth)).toBe(560);

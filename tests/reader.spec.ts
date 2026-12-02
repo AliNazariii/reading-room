@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import type { Manifest } from '../src/types';
+import type { Manifest, Position } from '../src/types';
 
 const content = (page: Page) => page.getByTestId('reading-content');
 const card = (page: Page) => page.getByTestId('book-card');
@@ -12,11 +12,6 @@ const read = (id: string, section: string, fragment?: string) =>
 
 async function addBook(page: Page, path: string) {
   await page.locator('input[type=file]').first().setInputFiles(path);
-}
-
-async function setLanguage(page: Page, language: 'en' | 'fa') {
-  await page.getByTestId(`language-${language}`).click();
-  await expect(content(page)).toHaveAttribute('lang', language);
 }
 
 async function waitForOfflineShell(page: Page) {
@@ -38,6 +33,21 @@ async function storedVersion(page: Page, id: string) {
   }), id);
 }
 
+async function storedPosition(page: Page, id: string) {
+  return page.evaluate((bookId) => new Promise<Position | undefined>((resolve, reject) => {
+    const opened = indexedDB.open('reading-room');
+    opened.onerror = () => reject(opened.error);
+    opened.onsuccess = () => {
+      const database = opened.result;
+      const transaction = database.transaction('positions');
+      const lookup = transaction.objectStore('positions').get(bookId);
+      lookup.onsuccess = () => resolve(lookup.result);
+      lookup.onerror = () => reject(lookup.error);
+      transaction.oncomplete = () => database.close();
+    };
+  }), id);
+}
+
 async function capture(page: Page, filename: string) {
   const directory = process.env.BROWSER_CAPTURE_DIR;
   if (!directory) return;
@@ -45,10 +55,14 @@ async function capture(page: Page, filename: string) {
   await page.screenshot({ path: join(directory, filename) });
 }
 
+function readPackageEntry(file: string, entry: string): string {
+  return execFileSync('python3', [
+    '-c', 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))', file, entry,
+  ], { encoding: 'utf8' });
+}
+
 function readPackageManifest(file: string): Manifest {
-  return JSON.parse(execFileSync('python3', [
-    '-c', 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))', file,
-  ], { encoding: 'utf8' })) as Manifest;
+  return JSON.parse(readPackageEntry(file, 'manifest.json')) as Manifest;
 }
 
 async function hasHorizontalScroll(node: Locator) {
@@ -102,7 +116,7 @@ test('a deep link waits for import, survives a reload, and follows nested and fo
   await expect(page).toHaveURL(/\/log\/durability-mark$/);
 });
 
-test('reloading a chapter URL restores its scrolled position and language', async ({ page }) => {
+test('reloading a chapter URL restores its scrolled position in Persian', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 420 });
   await page.goto('./');
   await addBook(page, process.env.TEST_BOOK!);
@@ -111,7 +125,6 @@ test('reloading a chapter URL restores its scrolled position and language', asyn
   const chapter = read('durable-logs', 'log');
   await page.goto(chapter);
   await expect(content(page)).toHaveAttribute('lang', 'fa');
-  await setLanguage(page, 'en');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
   const marker = content(page).locator('#example-code');
@@ -122,13 +135,13 @@ test('reloading a chapter URL restores its scrolled position and language', asyn
   await expect(page).toHaveURL(url => url.hash === chapter);
 
   await page.reload();
-  await expect(content(page)).toHaveAttribute('lang', 'en');
+  await expect(content(page)).toHaveAttribute('lang', 'fa');
   await expect(marker).toBeInViewport();
   await expect.poll(() => page.evaluate(() => history.state?.readingAnchor)).toBe('example-code');
   await expect(page).toHaveURL(url => url.hash === chapter);
 });
 
-test('an English-only book opens in English', async ({ page }) => {
+test('an English-only book opens with English text and Persian controls', async ({ page }) => {
   await page.goto('./');
   await addBook(page, process.env.TEST_BOOK_ENGLISH!);
   await expect(card(page).getByText('Preface', { exact: true })).toBeVisible();
@@ -136,35 +149,41 @@ test('an English-only book opens in English', async ({ page }) => {
   await expect(content(page)).toHaveAttribute('lang', 'en');
   await expect(content(page)).toHaveAttribute('dir', 'ltr');
   await expect(content(page).getByRole('heading', { name: 'Preface' })).toBeVisible();
-  await expect(page.getByTestId('language-fa')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'کتابخانه', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'بستن فهرست', exact: true })).toBeVisible();
+  await expect(page.locator('[data-testid^="language-"]')).toHaveCount(0);
 });
 
-test('a reopened tab retains language and position through reimport and update', async ({ page, context }) => {
+test('a bilingual update opens in Persian at the saved English reading position', async ({ page, context }) => {
+  const id = 'durable-logs';
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'اولین کتاب را اضافه کنید' })).toBeVisible();
   await capture(page, 'library-empty-desktop.png');
-  await addBook(page, process.env.TEST_BOOK!);
+  await addBook(page, process.env.TEST_BOOK_ENGLISH!);
   await expect(card(page)).toHaveCount(1);
-  await addBook(page, process.env.TEST_BOOK!);
+  await addBook(page, process.env.TEST_BOOK_ENGLISH!);
   await expect(card(page)).toHaveCount(1);
 
-  await page.goto(read('durable-logs', 'log', 'fig-commit-window'));
-  await expect(content(page)).toHaveAttribute('lang', 'fa');
+  await page.goto(read(id, 'log', 'fig-commit-window'));
+  await expect(content(page)).toHaveAttribute('lang', 'en');
   await expect(content(page).locator('#fig-commit-window')).toBeInViewport();
-  await expect(content(page).locator('figcaption')).toContainText(/شکل [1۱]/);
-  await capture(page, 'reader-fa-desktop.png');
-  await setLanguage(page, 'en');
+  await expect.poll(() => storedPosition(page, id)).toMatchObject({ anchor: 'fig-commit-window', language: 'en' });
   await page.close();
 
   const reopened = await context.newPage();
   await reopened.goto('./');
   await expect(card(reopened)).toHaveCount(1);
   await addBook(reopened, process.env.TEST_BOOK_UPDATE!);
-  await expect.poll(() => storedVersion(reopened, 'durable-logs')).toBe('2');
+  await expect.poll(() => storedVersion(reopened, id)).toBe('2');
   await expect(card(reopened)).toHaveCount(1);
   await card(reopened).locator('a, button').filter({ hasText: /ادامه|مطالعه|read/i }).first().click();
-  await expect(content(reopened)).toHaveAttribute('lang', 'en');
+  await expect(content(reopened)).toHaveAttribute('lang', 'fa');
   await expect(content(reopened).locator('#fig-commit-window')).toBeInViewport();
+  await expect(content(reopened).locator('figcaption')).toContainText(/شکل [1۱]/);
+  await capture(reopened, 'reader-fa-desktop.png');
+  await reopened.goto(read(id, 'log', 'durability-mark'));
+  await expect(content(reopened).locator('#durability-mark')).toBeInViewport();
+  await expect.poll(() => storedPosition(reopened, id)).toMatchObject({ anchor: 'durability-mark', language: 'en' });
 
   await reopened.goto('./');
   await reopened.locator('input[type=file]').first().setInputFiles({
@@ -191,7 +210,7 @@ test('a reopened tab retains language and position through reimport and update',
   await addBook(reopened, process.env.TEST_BOOK_ILLUSTRATED!);
   await expect(reopened.getByTestId('import-error')).toHaveText('فضای ذخیره‌سازی مرورگر کافی نیست.');
   await expect(card(reopened)).toHaveCount(1);
-  await expect.poll(() => storedVersion(reopened, 'durable-logs')).toBe('2');
+  await expect.poll(() => storedVersion(reopened, id)).toBe('2');
   await expect.poll(() => storedVersion(reopened, 'durable-logs-illustrated')).toBeUndefined();
 });
 
@@ -222,7 +241,7 @@ test('an imported ZIP persists if IndexedDB refuses to store blobs', async ({ pa
   await expect(content(page)).toContainText('لاگ دنباله‌ای از رکوردهاست.');
 });
 
-test('an imported book opens an unread chapter and its inline figure offline in both languages', async ({ page, context }) => {
+test('an imported book opens an unread Persian chapter and its inline figure offline', async ({ page, context }) => {
   const id = 'durable-logs-illustrated';
   await page.goto('./');
   await addBook(page, process.env.TEST_BOOK_ILLUSTRATED!);
@@ -235,8 +254,6 @@ test('an imported book opens an unread chapter and its inline figure offline in 
   await offline.goto(read(id, 'log', 'fig-commit-window'));
   expect(await offline.evaluate(() => navigator.onLine)).toBe(false);
   await expect(content(offline).getByRole('heading', { name: 'لاگ ثبت تغییرات' })).toBeVisible();
-  await setLanguage(offline, 'en');
-  await expect(content(offline).getByRole('heading', { name: 'The commit log' })).toBeVisible();
   expect(await offline.evaluate(async () => {
     const latin = await document.fonts.load('16px Inter', 'Reading');
     const persian = await document.fonts.load('16px Vazirmatn', 'فارسی، ۱۲۳');
@@ -246,12 +263,9 @@ test('an imported book opens an unread chapter and its inline figure offline in 
   const figure = content(offline).locator('#fig-commit-window');
   const image = figure.locator('img[data-zoom]');
   await expect(figure).toBeInViewport();
-  await expect(figure).toContainText('A synced record can be replayed');
+  await expect(figure).toContainText(/شکل [1۱]/);
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(560);
   await expect(offline.getByTestId('chapter-figures')).toHaveCount(0);
-  await setLanguage(offline, 'fa');
-  await expect(figure).toContainText(/شکل [1۱]/);
-  await expect(figure).toBeInViewport();
   await image.press('Enter');
   await expect(offline.getByRole('dialog')).toBeVisible();
   await offline.keyboard.press('Escape');
@@ -261,51 +275,44 @@ test('an imported book opens an unread chapter and its inline figure offline in 
 
   await offline.goto(read(id, 'recovery'));
   await expect(content(offline)).toHaveAttribute('lang', 'fa');
-  await setLanguage(offline, 'en');
-  await expect(content(offline).getByRole('heading', { name: 'Recovery' })).toBeVisible();
+  await expect(content(offline).getByRole('heading', { name: 'بازیابی' })).toBeVisible();
   await expect(content(offline).locator('figure')).toHaveCount(0);
 });
 
 test.describe('390-pixel reader', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test('bilingual anchors, direction, inner overflow, and mobile contents', async ({ page }) => {
+  test('Persian anchors, direction, inner overflow, and mobile contents', async ({ page }) => {
     await page.goto('./');
     await addBook(page, process.env.TEST_BOOK!);
     await expect(card(page)).toHaveCount(1);
     await page.goto(read('durable-logs', 'log', 'boundary'));
-    await setLanguage(page, 'en');
+    await expect(content(page)).toHaveAttribute('lang', 'fa');
+    await expect(content(page)).toHaveAttribute('dir', 'rtl');
+    await expect(page.locator('[data-testid^="language-"]')).toHaveCount(0);
     const paragraph = content(page).locator('#boundary');
     const code = content(page).locator('#example-code');
     const table = content(page).locator('#states');
     const footnote = content(page).locator('#note-1');
-    for (const [index, anchor] of [paragraph, code, table, footnote].entries()) {
-      if (anchor === footnote) await page.goto(read('durable-logs', 'log', 'note-1'));
-      else await anchor.scrollIntoViewIfNeeded();
+    await expect(paragraph).toBeInViewport();
+    await expect(paragraph.locator('code')).toHaveText('fsync');
+    await expect(code).toContainText('os.fsync(log_file.fileno())');
+    await expect(code).toHaveCSS('direction', 'ltr');
+    await capture(page, 'reader-fa-mobile.png');
+    for (const anchor of [code, table]) {
+      await anchor.scrollIntoViewIfNeeded();
       await expect(anchor).toBeInViewport();
-      await setLanguage(page, 'fa');
-      await expect(anchor).toBeInViewport();
-      await expect(content(page)).toHaveAttribute('dir', 'rtl');
-      await expect(paragraph.locator('code')).toHaveText('fsync');
-      await expect(code).toContainText('os.fsync(log_file.fileno())');
-      expect(await code.evaluate((element) => getComputedStyle(element).direction)).toBe('ltr');
-      expect(await hasHorizontalScroll(code)).toBe(true);
-      expect(await hasHorizontalScroll(table)).toBe(true);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= 391)).toBe(true);
-      if (index === 0) await capture(page, 'reader-fa-mobile.png');
-      await setLanguage(page, 'en');
-      await expect(content(page)).toHaveAttribute('dir', 'ltr');
-      await expect(anchor).toBeInViewport();
-      if (index === 0) await capture(page, 'reader-en-mobile.png');
+      expect(await hasHorizontalScroll(anchor)).toBe(true);
     }
+    await page.goto(read('durable-logs', 'log', 'note-1'));
+    await expect(footnote).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= 391)).toBe(true);
 
-    const languageButton = page.getByTestId('language-fa');
-    await expect(languageButton).toHaveCSS('font-size', '14px');
-    expect(await languageButton.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     const toggle = page.getByTestId('contents-toggle');
     await toggle.press('Enter');
-    await expect(page.getByRole('navigation').filter({ has: page.getByText('Durability boundaries', { exact: true }) })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Durability boundaries', exact: true })).toHaveCSS('font-size', '15px');
+    const contents = page.getByRole('dialog', { name: 'فهرست' });
+    await expect(contents).toBeVisible();
+    await expect(contents.getByRole('link', { name: 'مرزهای ماندگاری', exact: true })).toHaveCSS('font-size', '15px');
     await page.keyboard.press('Escape');
     await expect(toggle).toBeFocused();
   });
@@ -323,10 +330,7 @@ test.describe('390-pixel reader', () => {
 
     const paragraph = content(page).locator('#block-0d0cc276b5bd655c');
     await page.goto(read(manifest.id, 'ch06', 'block-0d0cc276b5bd655c'));
-    await setLanguage(page, 'en');
-    await expect(paragraph).toBeInViewport();
-    await capture(page, 'ddia-reader-en-mobile.png');
-    await setLanguage(page, 'fa');
+    await expect(content(page)).toHaveAttribute('lang', 'fa');
     await expect(paragraph).toBeInViewport();
     if (manifest.translationStatus === 'partial') {
       await expect(page.getByText(/ترجمهٔ فارسی در حال تکمیل است/)).toBeVisible();
@@ -334,18 +338,13 @@ test.describe('390-pixel reader', () => {
     await expect(paragraph).toContainText(/\p{Script=Arabic}/u);
     await expect(paragraph).toContainText(/[a-zA-Z]/);
     await capture(page, 'ddia-reader-fa-mobile.png');
-    await setLanguage(page, 'en');
-    await expect(paragraph).toBeInViewport();
 
     await page.goto(read(manifest.id, 'ch06', 'block-914922cdf158a806'));
     const reference = content(page).locator('#block-914922cdf158a806 [data-type="noteref"]').first();
-    await setLanguage(page, 'fa');
     const referencePath = (await reference.getAttribute('href'))!;
     const referenceId = decodeURIComponent(referencePath.split('/').at(-1)!);
     await reference.click();
     const footnote = content(page).locator(`[id=${JSON.stringify(referenceId)}]`);
-    await expect(footnote).toBeInViewport();
-    await setLanguage(page, 'en');
     await expect(footnote).toBeInViewport();
     await page.goBack();
     await expect(reference).toBeInViewport();
@@ -353,14 +352,10 @@ test.describe('390-pixel reader', () => {
     await page.goto(read(manifest.id, 'ch01', 'tab_oltp_vs_olap'));
     const table = content(page).locator('#tab_oltp_vs_olap');
     await expect(table).toBeInViewport();
-    await setLanguage(page, 'fa');
-    await expect(table).toBeInViewport();
     await expect(table.locator('tbody')).toContainText(/\p{Script=Arabic}/u);
     await expect(table.locator('..')).toHaveCSS('overflow-x', 'auto');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= 391)).toBe(true);
     await capture(page, 'ddia-table-fa-mobile.png');
-    await setLanguage(page, 'en');
-    await expect(table).toBeInViewport();
 
     await page.goto(read(manifest.id, 'ch08'));
     const examples = content(page).locator('pre[id]');
@@ -372,12 +367,14 @@ test.describe('390-pixel reader', () => {
     const code = content(page).locator(`[id=${JSON.stringify(codeId)}]`);
     await page.goto(read(manifest.id, 'ch08', codeId));
     await expect(code).toBeInViewport();
-    const source = await code.textContent();
+    const chapter = manifest.readingOrder.find(section => section.id === 'ch08')!;
+    const source = await page.evaluate(({ html, id }) => {
+      const sourceDocument = new DOMParser().parseFromString(html, 'text/html');
+      return sourceDocument.getElementById(id)?.textContent;
+    }, { html: readPackageEntry(packagePath!, chapter.files.en), id: codeId });
     expect(source).toMatch(/\b(SELECT|UPDATE|DELETE|INSERT|CREATE)\b/i);
-    await setLanguage(page, 'fa');
-    await expect(code).toBeInViewport();
     expect(await code.textContent()).toBe(source);
-    expect(await code.evaluate((element) => getComputedStyle(element).direction)).toBe('ltr');
+    await expect(code).toHaveCSS('direction', 'ltr');
     expect(await hasHorizontalScroll(code)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= 391)).toBe(true);
     await capture(page, 'ddia-code-fa-mobile.png');
@@ -403,28 +400,24 @@ test('the private DDIA package matches the EPUB and opens chapter six and its fi
   expect(chapter.figures).toHaveLength(16);
   const figure = chapter.figures![2]!;
   expect(figure.id).toBe('fig_replication_read_your_writes');
+  const language = manifest.languages.includes('fa') ? 'fa' : 'en';
 
   await page.goto('./');
   await addBook(page, packagePath!);
   await expect(card(page)).toHaveCount(1, { timeout: 45_000 });
   await waitForOfflineShell(page);
   await page.goto(read(manifest.id, chapter.id, figure.id));
-  await setLanguage(page, 'en');
+  await expect(content(page)).toHaveAttribute('lang', language);
   const selected = content(page).locator(`#${figure.id}`);
   const figures = content(page).locator('figure');
   await expect(selected).toBeInViewport();
-  await capture(page, 'ddia-reader-en-desktop.png');
+  await capture(page, `ddia-reader-${language}-desktop.png`);
   await page.reload();
   await expect(selected).toBeInViewport();
   await expect(figures).toHaveCount(16);
   expect(await figures.evaluateAll((nodes) => nodes.map((node) => node.id))).toEqual(chapter.figures!.map((entry) => entry.id));
   for (const [index, entry] of chapter.figures!.entries()) {
-    await expect(figures.nth(index).locator('figcaption')).toContainText(entry.caption.en);
-  }
-  if (chapter.files.fa) await setLanguage(page, 'fa');
-  await expect(selected).toBeInViewport();
-  for (const [index, entry] of chapter.figures!.entries()) {
-    await expect(figures.nth(index).locator('figcaption')).toContainText((chapter.files.fa && entry.caption.fa) || entry.caption.en);
+    await expect(figures.nth(index).locator('figcaption')).toContainText(entry.caption[language] ?? entry.caption.en);
   }
   await expect(page.getByTestId('chapter-figures')).toHaveCount(0);
   const image = selected.locator('img[data-zoom]');
@@ -439,7 +432,6 @@ test('the private DDIA package matches the EPUB and opens chapter six and its fi
   await expect(image).toBeFocused();
   await expect(selected).toBeInViewport();
 
-  const language = chapter.files.fa ? 'fa' : 'en';
   await page.close();
   page = await context.newPage();
   await page.goto('./');
@@ -462,16 +454,11 @@ test('the private DDIA package matches the EPUB and opens chapter six and its fi
   await context.setOffline(true);
   const reopened = await context.newPage();
   await reopened.goto(read(manifest.id, unseen.id));
-  const savedLanguage = unseen.files.fa && chapter.files.fa ? 'fa' : 'en';
-  await expect(content(reopened)).toHaveAttribute('lang', savedLanguage);
-  const languages = unseen.files.fa ? (['en', 'fa'] as const) : (['en'] as const);
-  for (const language of languages) {
-    await setLanguage(reopened, language);
-    await expect(content(reopened).locator('figure')).toHaveCount(unseen.figures!.length);
-    const first = content(reopened).locator('figure').first();
-    await first.scrollIntoViewIfNeeded();
-    const caption = unseen.figures![0].caption;
-    await expect(first.locator('figcaption')).toContainText(caption[language] ?? caption.en);
-    await expect.poll(() => first.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  }
+  await expect(content(reopened)).toHaveAttribute('lang', language);
+  await expect(content(reopened).locator('figure')).toHaveCount(unseen.figures!.length);
+  const first = content(reopened).locator('figure').first();
+  await first.scrollIntoViewIfNeeded();
+  const caption = unseen.figures![0].caption;
+  await expect(first.locator('figcaption')).toContainText(caption[language] ?? caption.en);
+  await expect.poll(() => first.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 });
