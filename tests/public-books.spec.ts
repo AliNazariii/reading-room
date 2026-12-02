@@ -85,9 +85,13 @@ test('the white default and the saved theme work in the library and both reading
 
     await page.getByTestId('book-card').getByRole('link').click();
     const content = page.getByTestId('reading-content');
+    await expect(content).toHaveAttribute('lang', 'fa');
+    await expect(persianTheme).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('language-en').click();
     await expect(content).toHaveAttribute('lang', 'en');
     await expect(englishTheme).toHaveAttribute('aria-pressed', 'true');
     await page.reload();
+    await expect(content).toHaveAttribute('lang', 'en');
     await expect(root).toHaveCSS('background-color', charcoal);
     await expect(englishTheme).toHaveAttribute('aria-pressed', 'true');
 
@@ -118,14 +122,16 @@ test('a regular public URL opens books directly, loads only the requested chapte
     const card = page.getByTestId('book-card');
     await expect(card).toHaveCount(1);
     await expect(card).toHaveAttribute('data-book-id', book.id);
+    await expect(card.locator('.book-progress bdi')).toHaveText(first.title.fa!);
     await expect.poll(() => requests.includes(root + cover)).toBe(true);
     expect([...new Set(requests.filter((path) => path.startsWith(prefix + 'books/')))].sort()).toEqual([catalog, root + cover].sort());
 
     await card.getByRole('link', { name: /شروع مطالعه/ }).click();
     const content = page.getByTestId('reading-content');
-    await expect(content).toContainText('Each record describes a change that can be replayed.');
+    await expect(content).toHaveAttribute('lang', 'fa');
+    await expect(content).toHaveAttribute('dir', 'rtl');
     expect([...new Set(requests.filter((path) => path.startsWith(prefix + 'books/')))].sort())
-      .toEqual([catalog, root + cover, root + 'manifest.json', root + first.files.en].sort());
+      .toEqual([catalog, root + cover, root + 'manifest.json', root + first.files.fa].sort());
     expect(picked).toBe(false);
 
     await page.goto(read('log', 'fig-commit-window'));
@@ -133,6 +139,7 @@ test('a regular public URL opens books directly, loads only the requested chapte
     await expect(figure).toBeInViewport();
     await page.reload();
     await expect(figure).toBeInViewport();
+    await page.getByTestId('language-en').click();
     await expect(figure.locator('figcaption')).toContainText('A synced record can be replayed');
     await page.getByTestId('language-fa').click();
     await expect(content).toHaveAttribute('lang', 'fa');
