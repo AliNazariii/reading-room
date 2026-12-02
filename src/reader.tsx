@@ -7,14 +7,15 @@ import { ImageDialog } from './media';
 import type { ZoomedImage } from './media';
 import { ThemeToggle } from './theme-toggle';
 import { localized, readerLink } from './types';
-import type { Language, Manifest, Position, Route, Section, TocItem } from './types';
+import type { Manifest, Position, Route, Section, TocItem } from './types';
 import { isPublishedBook, readBookResource } from './book-content';
 import type { BookContent } from './book-content';
+
+const text = copy('fa');
 
 interface ReadingContext {
   manifest: Manifest;
   section: Section;
-  language: Language;
   anchor?: string;
   routeHash: string;
   close: () => void;
@@ -29,7 +30,7 @@ function TocTree({ items, context }: { items: TocItem[]; context: ReadingContext
     {items.map((item, index) => {
       const selected = item.sectionId === context.section.id &&
         (item.fragment === context.anchor || (!context.anchor && !item.fragment));
-      const title = localized(item.label, context.language);
+      const title = localized(item.label, 'fa');
       const link = item.sectionId ? <a href={readerLink(context.manifest.id, item.sectionId, item.fragment)}
         aria-current={selected ? 'location' : undefined}
         className={item.sectionId === context.section.id ? 'in-current-section' : undefined}
@@ -45,7 +46,6 @@ function TocTree({ items, context }: { items: TocItem[]; context: ReadingContext
 }
 
 function Contents(context: ReadingContext) {
-  const text = copy(context.language);
   const nav = useRef<HTMLElement>(null);
   const synchronized = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -66,7 +66,7 @@ function Contents(context: ReadingContext) {
         {context.manifest.readingOrder.map(section => <li key={section.id}>
           <a href={readerLink(context.manifest.id, section.id)} onClick={context.close}
             aria-current={section.id === context.section.id ? 'page' : undefined}>
-            {localized(section.title, context.language)}
+            {localized(section.title, 'fa')}
           </a>
         </li>)}
       </ol>
@@ -76,7 +76,6 @@ function Contents(context: ReadingContext) {
 
 function MobileContents({ onClose, context }: { onClose: () => void; context: ReadingContext }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const text = copy(context.language);
   useEffect(() => {
     const modal = dialog.current;
     const previous = document.activeElement;
@@ -87,8 +86,8 @@ function MobileContents({ onClose, context }: { onClose: () => void; context: Re
     };
   }, []);
   const close = () => dialog.current?.close();
-  return <dialog ref={dialog} className="contents-dialog" lang={context.language}
-    dir={direction(context.language)} aria-label={text.contents} onClose={onClose}
+  return <dialog ref={dialog} className="contents-dialog" lang="fa"
+    dir="rtl" aria-label={text.contents} onClose={onClose}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="contents-dialog-inner">
       <div className="contents-heading">
@@ -131,25 +130,6 @@ function nearestAnchor(element: Element): string | undefined {
     }
   }
   return closest?.id ?? following?.id;
-}
-
-function lastVisibleAnchor(article: Element): string | undefined {
-  let id: string | undefined;
-  let bottom = 0;
-  for (const candidate of article.querySelectorAll<HTMLElement>('[data-anchor][id]')) {
-    const rect = candidate.getBoundingClientRect();
-    if (rect.top > bottom && rect.top < window.innerHeight - 8 && (rect.width || rect.height)) {
-      id = candidate.id;
-      bottom = rect.top;
-    }
-  }
-  return id;
-}
-
-interface LanguageAnchor {
-  anchor?: string;
-  top?: number;
-  lowerAnchor?: string;
 }
 
 function findAnchor(article: Element, id: string): Element | null {
@@ -197,11 +177,7 @@ interface ReaderProps {
 }
 
 export function Reader({ manifest, archive, route, routeHash, historyAnchor, position, onPosition }: ReaderProps) {
-  const [language, setLanguage] = useState<Language>(() => {
-    const saved = position?.language;
-    if (saved && manifest.languages.includes(saved)) return saved;
-    return manifest.languages.includes('fa') ? 'fa' : 'en';
-  });
+  const language = manifest.languages.includes('fa') ? 'fa' : 'en';
   const [sideVisible, setSideVisible] = useState(true);
   const [mobileContents, setMobileContents] = useState(false);
   const [zoomed, setZoomed] = useState<ZoomedImage>();
@@ -210,7 +186,6 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
   const [visibleAnchor, setVisibleAnchor] = useState<string>();
   const article = useRef<HTMLElement>(null);
   const mobile = useMobile();
-  const text = copy(language);
   const savedSection = manifest.readingOrder.find(item => item.id === position?.section);
   const sectionId = route.section ?? savedSection?.id ?? manifest.readingOrder[0].id;
   const sectionIndex = manifest.readingOrder.findIndex(section => section.id === sectionId);
@@ -218,10 +193,11 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
   const path = section ? localized(section.files, language) : undefined;
   const html = reading?.path === path ? reading?.html : undefined;
   const outline = useMemo(() => chapterOutline(manifest.toc, sectionId), [manifest.toc, sectionId]);
-  const pendingLanguageAnchor = useRef<LanguageAnchor | undefined>(undefined);
   const explicitAnchor = useRef<{ id: string; y: number } | undefined>(undefined);
   const lastPosition = useRef<Position | undefined>(undefined);
   const initialPosition = useRef(position);
+  // Keep the saved language preference while the reader is fixed to Persian.
+  const savedLanguage = initialPosition.current?.language ?? language;
 
   useEffect(() => {
     if (!path) return;
@@ -245,8 +221,8 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
 
   const save = useCallback((id?: string) => {
     const previous = lastPosition.current;
-    if (previous?.section === sectionId && previous.language === language && previous.anchor === id) return;
-    const next: Position = { bookId: manifest.id, section: sectionId, anchor: id, language, updatedAt: Date.now() };
+    if (previous?.section === sectionId && previous.anchor === id) return;
+    const next: Position = { bookId: manifest.id, section: sectionId, anchor: id, language: savedLanguage, updatedAt: Date.now() };
     lastPosition.current = next;
     setVisibleAnchor(article.current && id ? outlineLocation(article.current, outline, id) : undefined);
     onPosition(next);
@@ -254,7 +230,7 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
       try { history.replaceState({ ...history.state, readingHash: routeHash, readingAnchor: id }, ''); }
       catch { /* The current anchor is already saved locally if the browser throttles history writes. */ }
     }
-  }, [language, manifest.id, onPosition, outline, routeHash, sectionId]);
+  }, [manifest.id, onPosition, outline, routeHash, savedLanguage, sectionId]);
 
   const currentAnchor = useCallback(() => {
     const host = article.current;
@@ -268,11 +244,9 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
   useLayoutEffect(() => {
     const host = article.current;
     if (!host || html === undefined) return;
-    const languageAnchor = pendingLanguageAnchor.current;
-    pendingLanguageAnchor.current = undefined;
     const restored = !route.section && initialPosition.current?.section === sectionId
       ? initialPosition.current.anchor : undefined;
-    const targetId = languageAnchor ? languageAnchor.anchor : historyAnchor ?? route.anchor ?? restored;
+    const targetId = historyAnchor ?? route.anchor ?? restored;
     const target = targetId && findAnchor(host, targetId);
     if (!target || !targetId) {
       window.scrollTo(0, 0);
@@ -283,18 +257,7 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
 
     const place = () => {
       if (location.hash !== routeHash) return;
-      if (languageAnchor?.top !== undefined) {
-        const rect = target.getBoundingClientRect();
-        const lower = languageAnchor.lowerAnchor && findAnchor(host, languageAnchor.lowerAnchor);
-        let shift = rect.top - languageAnchor.top;
-        if (lower) {
-          const minimumShift = lower.getBoundingClientRect().top - window.innerHeight + 25;
-          if (minimumShift <= rect.bottom - 86) shift = Math.max(shift, minimumShift);
-        }
-        window.scrollBy(0, shift);
-      } else {
-        target.scrollIntoView({ block: 'start' });
-      }
+      target.scrollIntoView({ block: 'start' });
       explicitAnchor.current = { id: targetId, y: window.scrollY };
       save(targetId);
     };
@@ -338,19 +301,6 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
     };
   }, [currentAnchor, html, routeHash, save]);
 
-  function switchLanguage(next: Language) {
-    if (language === next) return;
-    const anchor = currentAnchor();
-    const host = article.current;
-    const element = anchor && host ? findAnchor(host, anchor) : undefined;
-    pendingLanguageAnchor.current = {
-      anchor,
-      top: element?.getBoundingClientRect().top,
-      lowerAnchor: host && !explicitAnchor.current ? lastVisibleAnchor(host) : undefined,
-    };
-    setLanguage(next);
-  }
-
   function handleLink(event: ReactMouseEvent<HTMLElement>) {
     const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
     const href = target?.getAttribute('href');
@@ -374,20 +324,20 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
     }
   }
 
-  if (!section) return <main className="reader-message" lang={language} dir={direction(language)}>
+  if (!section) return <main className="reader-message" lang="fa" dir="rtl">
     <p>{text.notFound}</p><a href="#/" className="button secondary">{text.library}</a>
   </main>;
 
   const context: ReadingContext = {
-    section, manifest, language, anchor: visibleAnchor, routeHash, close: () => setMobileContents(false),
+    section, manifest, anchor: visibleAnchor, routeHash, close: () => setMobileContents(false),
   };
   const step = (item: Section | undefined, next: boolean) => item ? <a
     href={readerLink(manifest.id, item.id)} className="chapter-step">
-    <Icon name={next === (language === 'fa') ? 'left' : 'right'} />
-    <span><span className="step-label">{next ? text.next : text.previous}</span>{localized(item.title, language)}</span>
+    <Icon name={next ? 'left' : 'right'} />
+    <span><span className="step-label">{next ? text.next : text.previous}</span>{localized(item.title, 'fa')}</span>
   </a> : <span />;
 
-  return <div className="reader" lang={language} dir={direction(language)}>
+  return <div className="reader" lang="fa" dir="rtl">
     <header className="reader-bar">
       <div className="reader-bar-inner">
         <div className="reader-bar-start">
@@ -401,17 +351,10 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
           </button>
         </div>
         <div className="reader-bar-center">
-          <span className="reader-book-title">{language === 'fa' ? manifest.titleFa ?? manifest.title : manifest.title}</span>
+          <span className="reader-book-title">{manifest.titleFa ?? manifest.title}</span>
         </div>
         <div className="reader-bar-end">
-          <div className="language-switch" role="group" aria-label={text.language} dir="ltr">
-            {manifest.languages.map(item => <button type="button" key={item} data-testid={'language-' + item}
-              lang={item} dir={direction(item)} aria-pressed={language === item} onClick={() => switchLanguage(item)}>
-              {item === 'en' ? 'English' : 'فارسی'}
-              {item === 'fa' && manifest.translationStatus === 'partial' && <small className="language-preview">آزمایشی</small>}
-            </button>)}
-          </div>
-          <ThemeToggle language={language} />
+          <ThemeToggle language="fa" />
         </div>
       </div>
     </header>
@@ -419,14 +362,14 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
       {!mobile && sideVisible && <aside className="contents-sidebar">
         <div className="contents-heading"><h2>{text.contents}</h2>
           <span aria-hidden="true" className="section-progress" dir="ltr">
-            {localNumber(sectionIndex + 1, language)} / {localNumber(manifest.readingOrder.length, language)}
+            {localNumber(sectionIndex + 1, 'fa')} / {localNumber(manifest.readingOrder.length, 'fa')}
           </span>
         </div>
         <Contents {...context} />
       </aside>}
       <main className="reading-main">
         <p className="section-progress reading-progress" dir="ltr" aria-hidden="true">
-          {localNumber(sectionIndex + 1, language)} / {localNumber(manifest.readingOrder.length, language)}
+          {localNumber(sectionIndex + 1, 'fa')} / {localNumber(manifest.readingOrder.length, 'fa')}
         </p>
         {language === 'fa' && manifest.translationStatus === 'partial' &&
           <p className="translation-note">ترجمهٔ فارسی در حال تکمیل است. بخش‌های ترجمه‌نشده به انگلیسی نمایش داده می‌شوند.</p>}
@@ -444,13 +387,13 @@ export function Reader({ manifest, archive, route, routeHash, historyAnchor, pos
           tabIndex={-1} lang={language} dir={direction(language)}
           aria-label={localized(section.title, language)}
           onClick={event => { handleLink(event); zoomOnClick(event); }} onKeyDown={zoomOnClick} />}
-        <nav className="chapter-navigation" aria-label={localized(section.title, language)}>
+        <nav className="chapter-navigation" aria-label={localized(section.title, 'fa')}>
           {step(manifest.readingOrder[sectionIndex - 1], false)}
           {step(manifest.readingOrder[sectionIndex + 1], true)}
         </nav>
       </main>
     </div>
     {mobile && mobileContents && <MobileContents onClose={() => setMobileContents(false)} context={context} />}
-    {zoomed && <ImageDialog image={zoomed} archive={archive} language={language} onClose={() => setZoomed(undefined)} />}
+    {zoomed && <ImageDialog image={zoomed} archive={archive} language="fa" onClose={() => setZoomed(undefined)} />}
   </div>;
 }

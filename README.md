@@ -1,6 +1,6 @@
 # Reading Room
 
-A library for nontechnical EPUB books with aligned English and Persian editions and saved reading positions.
+A Persian reading room for nontechnical EPUB books with saved reading positions. The repository stores aligned English and Persian editions.
 
 ## Read online
 
@@ -86,4 +86,4 @@ npx playwright install chromium
 npm test
 ```
 
-The tests exercise EPUB package creation, bilingual navigation, and on-demand and offline reading with a generated public-book fixture. Persian text uses Vazirmatn. For English text, the reader uses OpenAI Sans if it is installed on the reader's device and otherwise loads Inter. Vazirmatn and Inter are bundled with their licenses in `public/fonts/`.
+The tests exercise EPUB package creation, Persian navigation, and on-demand and offline reading with a generated public-book fixture. Persian text uses Vazirmatn. For English text, the reader uses OpenAI Sans if it is installed on the reader's device and otherwise loads Inter. Vazirmatn and Inter are bundled with their licenses in `public/fonts/`.
